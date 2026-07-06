@@ -1,0 +1,66 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Tema {
+  id                  Int      @id @default(autoincrement())
+  nombre              String   @unique
+  fecha_creacion      DateTime @default(now())
+  fecha_actualizacion DateTime @default(now()) @updatedAt
+
+  preguntas Pregunta[]
+
+  @@map("temas")
+}
+
+model Nivel {
+  id                  Int      @id @default(autoincrement())
+  nombre              String   @unique
+  fecha_creacion      DateTime @default(now())
+  fecha_actualizacion DateTime @default(now()) @updatedAt
+
+  preguntas Pregunta[]
+
+  @@map("niveles")
+}
+
+model Pregunta {
+  id                  Int      @id @default(autoincrement())
+  id_tema             Int
+  id_nivel            Int
+  texto               String   @db.Text
+  explicacion         String?  @db.Text
+  activo              Boolean  @default(true)
+  fecha_creacion      DateTime @default(now())
+  fecha_actualizacion DateTime @default(now()) @updatedAt
+
+  tema       Tema        @relation(fields: [id_tema], references: [id], onDelete: Restrict)
+  nivel      Nivel       @relation(fields: [id_nivel], references: [id], onDelete: Restrict)
+  respuestas Respuesta[]
+
+  @@index([id_tema])
+  @@index([id_nivel])
+  @@map("preguntas")
+}
+
+model Respuesta {
+  id                  Int      @id @default(autoincrement())
+  id_pregunta         Int
+  texto               String   @db.Text
+  es_correcta         Boolean  @default(false)
+  fecha_creacion      DateTime @default(now())
+  fecha_actualizacion DateTime @default(now()) @updatedAt
+
+  pregunta Pregunta @relation(fields: [id_pregunta], references: [id], onDelete: Cascade)
+
+  @@index([id_pregunta])
+  @@map("respuestas")
+}

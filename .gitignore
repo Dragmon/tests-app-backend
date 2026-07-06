@@ -1,0 +1,16 @@
+.DS_Store
+node_modules
+# Keep environment variables out of version control
+.env
+
+/src/generated/prisma
+
+# Logs
+*.log
+
+# Editor-specific config
+.vscode/
+.idea/
+
+# Local Claude Code permissions (machine-specific)
+.claude/settings.local.json

@@ -1,0 +1,166 @@
+# CLAUDE.md
+
+Archivo de contexto para Claude Code. Define las decisiones de diseño, el stack y las convenciones de este proyecto para que se respeten de forma consistente en todas las sesiones.
+
+> Estado: **Etapa 1 — banco de preguntas y migración inicial completados.** Esquema, migración y seed de datos ya existen (ver "Pendiente de completar" para el detalle). Falta construir la lógica de aplicación (filtrado y generación de tests).
+
+---
+
+## Descripción del proyecto
+
+Backend de datos para una aplicación web de **tests de opción múltiple**. El usuario elige un tema, un nivel de dificultad y un número de preguntas, y la aplicación genera un test a partir de un banco de preguntas. Cada pregunta tiene 4 respuestas posibles, de las cuales solo 1 es correcta.
+
+El proyecto se construye **por etapas**:
+
+- **Etapa 1 (actual):** Banco de preguntas y su filtrado por tema, nivel y número de preguntas. Incluye las tablas `temas`, `niveles`, `preguntas` y `respuestas`. No incluye usuarios ni historial.
+- **Etapa 2 (futura):** Registro de intentos e historial de resultados de usuarios. Añadirá tablas como `usuarios`, `intentos` y `detalle_intento`, conectadas al esquema actual sin modificarlo.
+
+La especificación completa de la base de datos está en el archivo `especificacion_base_datos_test.md`. **Esa especificación es la fuente de verdad del modelo de datos**; ante cualquier duda sobre tablas, campos o relaciones, consultarla antes de asumir.
+
+---
+
+## Stack y decisiones de diseño (no cambiar sin confirmación explícita)
+
+- **ORM:** Prisma.
+- **Motor de base de datos:** PostgreSQL.
+- **Lenguaje/runtime:** Node.js con TypeScript.
+- **Gestor de paquetes:** pnpm. Usar siempre `pnpm add` para instalar dependencias y `pnpm prisma` para el CLI de Prisma. **No usar `npm` ni `npx` en ningún momento.**
+- **Conexión:** mediante variable `DATABASE_URL` en un archivo `.env`. Nunca incluir credenciales reales en el código ni en el repositorio; usar valores de ejemplo marcados claramente.
+
+Estas decisiones ya están tomadas. Si una tarea pareciera requerir cambiarlas (por ejemplo, otro ORM, otro motor u otro gestor de paquetes), **preguntar primero** en lugar de sustituirlas.
+
+---
+
+## Modelo de datos (resumen)
+
+Cuatro tablas relacionadas mediante relaciones uno a muchos. La tabla `preguntas` es el centro del modelo.
+
+- `temas` — catálogo de temas (React, JavaScript, TypeScript, etc.).
+- `niveles` — catálogo de niveles de dificultad (Básico, Intermedio, Avanzado).
+- `preguntas` — banco de preguntas; cada una pertenece a un tema y un nivel.
+- `respuestas` — opciones de cada pregunta (4 por pregunta, 1 correcta).
+
+Relaciones:
+- `temas` 1—N `preguntas` (FK `preguntas.id_tema`).
+- `niveles` 1—N `preguntas` (FK `preguntas.id_nivel`).
+- `preguntas` 1—N `respuestas` (FK `respuestas.id_pregunta`).
+
+Comportamiento de borrado:
+- Borrado en **cascada** de respuestas al eliminar una pregunta.
+- Borrado **restringido** de temas y niveles que tengan preguntas asociadas.
+
+Campos de fecha:
+- `fecha_creacion`: se asigna automáticamente al crear; no cambia.
+- `fecha_actualizacion`: se asigna al crear y se actualiza automáticamente en cada modificación.
+
+> El detalle completo de campos, tipos y restricciones está en `especificacion_base_datos_test.md`.
+
+---
+
+## Reglas de negocio a validar en la aplicación
+
+Estas reglas **no** pueden garantizarse solo con el esquema; deben validarse en la lógica de la aplicación (o con triggers si aplica):
+
+- Cada pregunta debe tener exactamente **4 respuestas**.
+- De esas 4 respuestas, exactamente **1** debe tener `es_correcta = true`.
+- El orden de las opciones se aleatoriza al mostrarlas al usuario.
+
+---
+
+## Convenciones
+
+- Nombres de tablas y campos en **español** y en **snake_case**, tal como aparecen en la especificación (`id_tema`, `es_correcta`, `fecha_creacion`).
+- Mantener los nombres de los modelos de Prisma coherentes con esas tablas.
+- No renombrar tablas ni campos definidos en la especificación sin confirmación.
+- Crear índices sobre las llaves foráneas de `preguntas` (`id_tema`, `id_nivel`), según recomienda la especificación.
+- Guardar las fechas en **UTC**.
+
+---
+
+## Nomenclatura de la base de datos y entornos
+
+Reglas para nombrar la base de datos:
+
+- Usar solo **letras minúsculas, números y guion bajo** (snake_case). Empezar siempre con una letra.
+- **No** usar mayúsculas, espacios, guiones medios, acentos ni eñes.
+- Mantener el nombre corto y descriptivo del propósito de la aplicación.
+- Indicar el **entorno** como sufijo para evitar ejecutar operaciones contra la base equivocada.
+
+Nombres adoptados para este proyecto:
+
+| Entorno | Nombre de la base de datos |
+|---------|----------------------------|
+| Desarrollo | `tests_app_dev` |
+| Producción (futuro) | `tests_app_prod` |
+
+Notas de aplicación:
+
+- En Prisma, el nombre real de la base de datos **no** se define en `schema.prisma`, sino en la última parte de la cadena de conexión `DATABASE_URL` dentro del archivo `.env`.
+- Usar la base de datos de **desarrollo** (`tests_app_dev`) por defecto durante la construcción de la Etapa 1. No apuntar a producción sin confirmación explícita.
+
+---
+
+## Flujo de trabajo preferido con Claude Code
+
+- Antes de modificaciones importantes, explicar el plan y pedir aprobación.
+- Ante ambigüedad en la especificación, **preguntar en lugar de asumir**.
+- No ejecutar migraciones contra la base de datos sin confirmación previa.
+- Usar siempre `pnpm` para cualquier comando de gestión de paquetes o ejecución de scripts. Nunca sugerir ni ejecutar comandos con `npm` o `npx`.
+
+---
+
+## Pendiente de completar (una vez construido el proyecto)
+
+> Pedir a Claude Code que rellene estas secciones cuando termine la Etapa 1, ya que conocerá la estructura y comandos reales generados.
+
+### Estructura de carpetas
+
+```
+tests-app-backend/
+├── .env                       # Variables de entorno (no versionado); DATABASE_URL apunta a tests_app_dev
+├── .gitignore
+├── CLAUDE.md
+├── especificacion_base_datos_test.md
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── prisma.config.ts           # Config de Prisma 7: resuelve DATABASE_URL y el comando de seed
+├── tsconfig.json
+├── prisma/
+│   ├── schema.prisma           # Modelos Tema, Nivel, Pregunta, Respuesta
+│   ├── seed.ts                 # Script de seed (temas, niveles, preguntas de ejemplo)
+│   └── migrations/
+│       ├── migration_lock.toml
+│       └── 20260704015357_init/
+│           └── migration.sql
+└── src/
+    └── generated/
+        └── prisma/             # Cliente de Prisma generado (no editar a mano; ignorado en git)
+```
+
+### Comandos del proyecto
+
+- Instalar dependencias: `pnpm install`
+- Generar el cliente de Prisma: `pnpm prisma:generate` (equivale a `pnpm prisma generate`)
+- Crear/aplicar una migración en desarrollo: `pnpm prisma:migrate` (equivale a `pnpm prisma migrate dev`)
+- Ejecutar el seed: `pnpm prisma:seed` (equivale a `pnpm prisma db seed`)
+- Abrir Prisma Studio: `pnpm prisma:studio`
+- Validar el schema sin tocar la base de datos: `pnpm prisma validate`
+
+### Notas y decisiones surgidas durante el desarrollo
+
+**Estado actual de la Etapa 1:**
+
+- Completado: inicialización del proyecto, instalación de dependencias con pnpm, `prisma init`, creación del `.env` con credenciales reales de desarrollo, generación y validación del `schema.prisma` con las 4 tablas, migración inicial (`20260704015357_init`) aplicada contra `tests_app_dev`, generación del cliente de Prisma, y seed con catálogos completos (temas, niveles) más 3 preguntas de ejemplo con sus 4 respuestas cada una.
+- Pendiente: código de aplicación (endpoints/lógica de filtrado por tema, nivel y número de preguntas); esto corresponde a los siguientes pasos de la Etapa 1 una vez confirmado el modelo de datos.
+
+**Decisiones técnicas surgidas durante el desarrollo:**
+
+- Prisma 7.8.0 usa el generador `prisma-client` (no `prisma-client-js`) y `prisma.config.ts` para resolver `DATABASE_URL` en lugar de `env()` dentro de `schema.prisma`. Esto es compatible con lo definido en CLAUDE.md (la URL sigue viviendo solo en `.env`).
+- `onDelete: Restrict` declarado explícitamente en las relaciones `Pregunta`→`Tema` y `Pregunta`→`Nivel` para mayor claridad en el schema.
+- Todos los campos en snake_case exacto sin `@map`, modelos mapeados con `@@map` a sus tablas en español.
+- El generador `prisma-client` de Prisma 7 no produce un `index.ts`; el punto de entrada real es `src/generated/prisma/client.ts`, por lo que las importaciones deben apuntar ahí (`from "../src/generated/prisma/client"`).
+- Prisma 7 requiere un **driver adapter** explícito para conectar (ya no acepta `new PrismaClient()` sin argumentos): se añadieron las dependencias `@prisma/adapter-pg` y `pg` (+ `@types/pg` en dev), y el cliente se instancia como `new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })`.
+- El seed (`prisma/seed.ts`) se registra en `prisma.config.ts` mediante `migrations.seed: "ts-node prisma/seed.ts"` (formato propio de Prisma 7, en lugar del campo `"prisma.seed"` de `package.json` usado en versiones anteriores). Es idempotente: usa `upsert` para temas/niveles y omite la creación de preguntas de ejemplo si ya existen.
+- `tsconfig.json` requirió dos ajustes para que `ts-node` compilara correctamente: (1) se removió `moduleResolution: "node"` por estar deprecado en TypeScript 6, y (2) se agregó `"types": ["node"]` explícito, ya que sin esa declaración TypeScript 6 no resolvía los tipos globales de Node (`console`, `process`) pese a tener `@types/node` instalado.
+- La contraseña de PostgreSQL en `DATABASE_URL` puede requerir *percent-encoding* si contiene caracteres especiales (por ejemplo `;` y `#`), ya que rompen el parseo de la cadena de conexión.
