@@ -2,7 +2,7 @@
 
 Archivo de contexto para Claude Code. Define las decisiones de diseño, el stack y las convenciones de este proyecto para que se respeten de forma consistente en todas las sesiones.
 
-> Estado: **Etapa 1 — banco de preguntas y migración inicial completados.** Esquema, migración y seed de datos ya existen (ver "Pendiente de completar" para el detalle). Falta construir la lógica de aplicación (filtrado y generación de tests).
+> Estado: **Etapa 1 — banco de preguntas, migración inicial y endpoint de generación de tests completados.** Esquema, migración y seed de datos ya existen, y la API REST con Express (`GET /api/tests/generar`) ya está implementada y probada de extremo a extremo (ver "Pendiente de completar" para el detalle).
 
 ---
 
@@ -134,8 +134,14 @@ tests-app-backend/
 │       └── 20260704015357_init/
 │           └── migration.sql
 └── src/
-    └── generated/
-        └── prisma/             # Cliente de Prisma generado (no editar a mano; ignorado en git)
+    ├── generated/
+    │   └── prisma/             # Cliente de Prisma generado (no editar a mano; ignorado en git)
+    ├── lib/
+    │   └── prisma.ts            # Cliente Prisma singleton (adapter PrismaPg)
+    ├── routes/
+    │   └── tests.ts             # Router Express: GET /generar
+    ├── server.ts                # createApp(): configura y devuelve la app Express
+    └── index.ts                 # Punto de entrada: levanta el servidor en PORT
 ```
 
 ### Comandos del proyecto
@@ -146,13 +152,24 @@ tests-app-backend/
 - Ejecutar el seed: `pnpm prisma:seed` (equivale a `pnpm prisma db seed`)
 - Abrir Prisma Studio: `pnpm prisma:studio`
 - Validar el schema sin tocar la base de datos: `pnpm prisma validate`
+- Levantar el servidor Express en modo desarrollo: `pnpm dev` (usa `ts-node src/index.ts`)
+- Compilar a JavaScript: `pnpm build` (equivale a `tsc`, genera `dist/`)
+- Levantar el servidor ya compilado: `pnpm start` (equivale a `node dist/index.js`)
 
 ### Notas y decisiones surgidas durante el desarrollo
 
 **Estado actual de la Etapa 1:**
 
-- Completado: inicialización del proyecto, instalación de dependencias con pnpm, `prisma init`, creación del `.env` con credenciales reales de desarrollo, generación y validación del `schema.prisma` con las 4 tablas, migración inicial (`20260704015357_init`) aplicada contra `tests_app_dev`, generación del cliente de Prisma, y seed con catálogos completos (temas, niveles) más 3 preguntas de ejemplo con sus 4 respuestas cada una.
-- Pendiente: código de aplicación (endpoints/lógica de filtrado por tema, nivel y número de preguntas); esto corresponde a los siguientes pasos de la Etapa 1 una vez confirmado el modelo de datos.
+- Completado: inicialización del proyecto, instalación de dependencias con pnpm, `prisma init`, creación del `.env` con credenciales reales de desarrollo, generación y validación del `schema.prisma` con las 4 tablas, migración inicial (`20260704015357_init`) aplicada contra `tests_app_dev`, generación del cliente de Prisma, seed con catálogos completos (temas, niveles) más 3 preguntas de ejemplo con sus 4 respuestas cada una, y API REST con Express con el endpoint `GET /api/tests/generar` implementado y probado de extremo a extremo.
+- Pendiente: endpoints adicionales de la Etapa 1 si surgen (por ejemplo, catálogos de temas/niveles), y todo lo correspondiente a la Etapa 2 (usuarios, intentos, historial).
+
+**Endpoint `GET /api/tests/generar`:**
+
+- Query params obligatorios: `id_tema`, `id_nivel`, `num_preguntas` (todos enteros positivos; `num_preguntas` tiene un máximo de 50 para evitar abusos). Parámetros ausentes o inválidos devuelven `400`.
+- Selecciona preguntas **activas** (`activo = true`) que coincidan con `id_tema` e `id_nivel`, aleatorizadas en PostgreSQL vía `$queryRaw` con `ORDER BY RANDOM() LIMIT`.
+- La respuesta **omite `es_correcta`** de cada opción (decisión de diseño: evitar que el cliente pueda leer la respuesta correcta directamente de la API de generación; la corrección se resolverá en un endpoint futuro de la Etapa 2).
+- El **orden de las preguntas y de las opciones de cada pregunta se baraja en el servidor** (Fisher-Yates), cumpliendo la regla de negocio de aleatorizar las opciones definida más arriba en este archivo.
+- Si hay **menos preguntas disponibles que las solicitadas**, el endpoint responde `200` (no error) con las que existan; la respuesta incluye `solicitadas` y `devueltas` para que el cliente sepa si el test quedó incompleto. Si no hay ninguna coincidencia, responde `200` con `preguntas: []`.
 
 **Decisiones técnicas surgidas durante el desarrollo:**
 
@@ -164,3 +181,5 @@ tests-app-backend/
 - El seed (`prisma/seed.ts`) se registra en `prisma.config.ts` mediante `migrations.seed: "ts-node prisma/seed.ts"` (formato propio de Prisma 7, en lugar del campo `"prisma.seed"` de `package.json` usado en versiones anteriores). Es idempotente: usa `upsert` para temas/niveles y omite la creación de preguntas de ejemplo si ya existen.
 - `tsconfig.json` requirió dos ajustes para que `ts-node` compilara correctamente: (1) se removió `moduleResolution: "node"` por estar deprecado en TypeScript 6, y (2) se agregó `"types": ["node"]` explícito, ya que sin esa declaración TypeScript 6 no resolvía los tipos globales de Node (`console`, `process`) pese a tener `@types/node` instalado.
 - La contraseña de PostgreSQL en `DATABASE_URL` puede requerir *percent-encoding* si contiene caracteres especiales (por ejemplo `;` y `#`), ya que rompen el parseo de la cadena de conexión.
+- Los `id` de `niveles` (y potencialmente de `temas`) en la base de datos de desarrollo **no siguen necesariamente el orden de creación** que aparece en `prisma/seed.ts` (por ejemplo, "Básico" no es forzosamente `id = 1`). Esto ocurre porque el seed usa `upsert` y se ha reejecutado varias veces durante el desarrollo, así que el orden real de inserción en la tabla no coincide con el orden del array `nombresNiveles`/`nombresTemas` del script. Al probar manualmente el endpoint de generación (o cualquier query por `id_tema`/`id_nivel`), verificar los IDs reales con `pnpm prisma:studio` o una consulta directa en lugar de asumirlos por el orden del seed.
+- Express instalado es la versión 5.x (`express@^5.2.1`), no 4.x; su manejo nativo de errores async en handlers async es distinto al de Express 4 (ya no requiere librerías como `express-async-errors` para propagar rechazos de promesas al middleware de errores).
