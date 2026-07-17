@@ -1,5 +1,5 @@
 import express from "express";
-import testsRouter from "./routes/tests";
+import examenesRouter from "./routes/examenes";
 
 export function createApp() {
   const app = express();
@@ -10,7 +10,7 @@ export function createApp() {
     res.json({ status: "ok" });
   });
 
-  app.use("/api/tests", testsRouter);
+  app.use("/api/examenes", examenesRouter);
 
   return app;
 }

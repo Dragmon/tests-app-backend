@@ -2,7 +2,7 @@
 
 Archivo de contexto para Claude Code. Define las decisiones de diseño, el stack y las convenciones de este proyecto para que se respeten de forma consistente en todas las sesiones.
 
-> Estado: **Etapa 1 — banco de preguntas, migración inicial y endpoint de generación de tests completados.** Esquema, migración y seed de datos ya existen, y la API REST con Express (`GET /api/tests/generar`) ya está implementada y probada de extremo a extremo (ver "Pendiente de completar" para el detalle).
+> Estado: **Etapa 1 — banco de preguntas, migración inicial y endpoint de generación de tests completados.** Esquema, migración y seed de datos ya existen, y la API REST con Express (`GET /api/examenes/generar`) ya está implementada y probada de extremo a extremo (ver "Pendiente de completar" para el detalle).
 
 ---
 
@@ -126,6 +126,7 @@ tests-app-backend/
 ├── pnpm-workspace.yaml
 ├── prisma.config.ts           # Config de Prisma 7: resuelve DATABASE_URL y el comando de seed
 ├── tsconfig.json
+├── vitest.config.ts            # Config de Vitest (entorno node)
 ├── prisma/
 │   ├── schema.prisma           # Modelos Tema, Nivel, Pregunta, Respuesta
 │   ├── seed.ts                 # Script de seed (temas, niveles, preguntas de ejemplo)
@@ -139,7 +140,8 @@ tests-app-backend/
     ├── lib/
     │   └── prisma.ts            # Cliente Prisma singleton (adapter PrismaPg)
     ├── routes/
-    │   └── tests.ts             # Router Express: GET /generar
+    │   ├── examenes.ts          # Router Express: GET /generar
+    │   └── examenes.test.ts     # Tests de validación (Vitest + Supertest), sin tocar la BD
     ├── server.ts                # createApp(): configura y devuelve la app Express
     └── index.ts                 # Punto de entrada: levanta el servidor en PORT
 ```
@@ -155,15 +157,17 @@ tests-app-backend/
 - Levantar el servidor Express en modo desarrollo: `pnpm dev` (usa `ts-node src/index.ts`)
 - Compilar a JavaScript: `pnpm build` (equivale a `tsc`, genera `dist/`)
 - Levantar el servidor ya compilado: `pnpm start` (equivale a `node dist/index.js`)
+- Ejecutar los tests una vez: `pnpm test` (equivale a `vitest run`)
+- Ejecutar los tests en modo watch: `pnpm test:watch` (equivale a `vitest`)
 
 ### Notas y decisiones surgidas durante el desarrollo
 
 **Estado actual de la Etapa 1:**
 
-- Completado: inicialización del proyecto, instalación de dependencias con pnpm, `prisma init`, creación del `.env` con credenciales reales de desarrollo, generación y validación del `schema.prisma` con las 4 tablas, migración inicial (`20260704015357_init`) aplicada contra `tests_app_dev`, generación del cliente de Prisma, seed con catálogos completos (temas, niveles) más 3 preguntas de ejemplo con sus 4 respuestas cada una, y API REST con Express con el endpoint `GET /api/tests/generar` implementado y probado de extremo a extremo.
+- Completado: inicialización del proyecto, instalación de dependencias con pnpm, `prisma init`, creación del `.env` con credenciales reales de desarrollo, generación y validación del `schema.prisma` con las 4 tablas, migración inicial (`20260704015357_init`) aplicada contra `tests_app_dev`, generación del cliente de Prisma, seed con catálogos completos (temas, niveles) más 3 preguntas de ejemplo con sus 4 respuestas cada una, y API REST con Express con el endpoint `GET /api/examenes/generar` implementado y probado de extremo a extremo.
 - Pendiente: endpoints adicionales de la Etapa 1 si surgen (por ejemplo, catálogos de temas/niveles), y todo lo correspondiente a la Etapa 2 (usuarios, intentos, historial).
 
-**Endpoint `GET /api/tests/generar`:**
+**Endpoint `GET /api/examenes/generar`:**
 
 - Query params obligatorios: `id_tema`, `id_nivel`, `num_preguntas` (todos enteros positivos; `num_preguntas` tiene un máximo de 50 para evitar abusos). Parámetros ausentes o inválidos devuelven `400`.
 - Selecciona preguntas **activas** (`activo = true`) que coincidan con `id_tema` e `id_nivel`, aleatorizadas en PostgreSQL vía `$queryRaw` con `ORDER BY RANDOM() LIMIT`.
@@ -183,3 +187,7 @@ tests-app-backend/
 - La contraseña de PostgreSQL en `DATABASE_URL` puede requerir *percent-encoding* si contiene caracteres especiales (por ejemplo `;` y `#`), ya que rompen el parseo de la cadena de conexión.
 - Los `id` de `niveles` (y potencialmente de `temas`) en la base de datos de desarrollo **no siguen necesariamente el orden de creación** que aparece en `prisma/seed.ts` (por ejemplo, "Básico" no es forzosamente `id = 1`). Esto ocurre porque el seed usa `upsert` y se ha reejecutado varias veces durante el desarrollo, así que el orden real de inserción en la tabla no coincide con el orden del array `nombresNiveles`/`nombresTemas` del script. Al probar manualmente el endpoint de generación (o cualquier query por `id_tema`/`id_nivel`), verificar los IDs reales con `pnpm prisma:studio` o una consulta directa en lugar de asumirlos por el orden del seed.
 - Express instalado es la versión 5.x (`express@^5.2.1`), no 4.x; su manejo nativo de errores async en handlers async es distinto al de Express 4 (ya no requiere librerías como `express-async-errors` para propagar rechazos de promesas al middleware de errores).
+- Tests con Vitest + Supertest, usando `createApp()` de `src/server.ts` sin levantar un servidor real. Por ahora solo cubren validaciones de `GET /api/examenes/generar` (casos que devuelven `400` antes de consultar Prisma) y `GET /health`; el caso exitoso que sí toca la base de datos queda pendiente.
+- Esos tests de validación **no tocan la base de datos real** aunque `createApp()` importe el router y este a su vez importe `src/lib/prisma.ts`: `PrismaPg` construye el pool de `pg` de forma perezosa al cargar el módulo, sin ejecutar ninguna conexión ni query hasta que se llama a `prisma.$queryRaw`/`prisma.pregunta.findMany`. Como las validaciones devuelven `400` antes de llegar a esas líneas, el pool nunca se usa. Sí requieren que `.env` tenga un `DATABASE_URL` sintácticamente válido para que el adapter se pueda instanciar.
+- Las validaciones de `GET /api/examenes/generar` (`src/routes/examenes.ts`) se separaron en tres checks independientes (`id_tema`, `id_nivel`, `num_preguntas`) en vez de un único `if` combinado, cada uno con su propio mensaje de error que nombra el campo específico. Esto permite que los tests verifiquen no solo el status `400`, sino el motivo real del error.
+- Convención adoptada para los tests de validación: cada aserción de `400` va acompañada de una aserción sobre `res.body.error` (que exista y contenga el nombre del campo o valor relevante, p. ej. `"id_nivel"` o `"50"`). Así el test falla si el `400` llega por un motivo distinto al que se está probando, evitando falsos verdes.

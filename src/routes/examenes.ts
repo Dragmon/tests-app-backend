@@ -3,7 +3,7 @@ import { prisma } from "../lib/prisma";
 
 const router = Router();
 
-const NUM_PREGUNTAS_MAX = 20;
+const NUM_PREGUNTAS_MAX = 50;
 
 /**
  * Convierte un valor de query string en un entero positivo, o null si no es válido.
@@ -31,10 +31,23 @@ router.get("/generar", async (req, res) => {
   const id_nivel = parsePositiveInt(req.query.id_nivel);
   const num_preguntas = parsePositiveInt(req.query.num_preguntas);
 
-  if (id_tema === null || id_nivel === null || num_preguntas === null) {
+  if (id_tema === null) {
     res.status(400).json({
-      error:
-        "id_tema, id_nivel y num_preguntas son obligatorios y deben ser enteros positivos.",
+      error: "id_tema es obligatorio y debe ser un entero positivo.",
+    });
+    return;
+  }
+
+  if (id_nivel === null) {
+    res.status(400).json({
+      error: "id_nivel es obligatorio y debe ser un entero positivo.",
+    });
+    return;
+  }
+
+  if (num_preguntas === null) {
+    res.status(400).json({
+      error: "num_preguntas es obligatorio y debe ser un entero positivo.",
     });
     return;
   }
